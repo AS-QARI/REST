@@ -45,6 +45,7 @@
   --cat-shoulders: var(--pink);
   --cat-arms: var(--violet);
   --cat-legs: var(--yellow);
+  --cat-cardio: #fb7185;
 
   /* Progress bands — shared by the calorie bar and the macro bars */
   --track: rgba(255, 255, 255, 0.08);
@@ -911,6 +912,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .muscle-group-grid button.selected { color: var(--accent-ink); background: var(--accent); }
 .muscle-group-grid.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .muscle-group-grid.compact button { min-height: 38px; padding: 0 7px; font-size: 11px; }
+.muscle-group-grid.compact button:last-child { grid-column: auto; } /* six categories fill two even rows */
 .muscle-group-grid.compact button:last-child { grid-column: auto; }
 
 /* LoopREP-inspired workout logger: picker and set entry stay in one focused sheet. */

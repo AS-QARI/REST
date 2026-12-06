@@ -89,6 +89,9 @@ type SetLog = {
   weightKg: number;
   reps: number;
   rir?: number;
+  // Cardio sets carry duration and distance instead of weight x reps (those stay 0).
+  durationMin?: number;
+  distanceKm?: number;
   type: "working" | "warmup";
   completedAt: string;
 };
@@ -103,6 +106,8 @@ type ExerciseDraftSet = {
   id: string;
   weightKg: string;
   reps: string;
+  durationMin?: string;
+  distanceKm?: string;
 };
 
 type ActiveWorkout = {
@@ -249,11 +254,11 @@ function mergeLoopRepHistory(base: AppData): AppData {
   return { ...base, equipment, exercises, sessions: [...base.sessions, ...importedSessions] };
 }
 
-const MUSCLE_GROUPS = ["Chest", "Back", "Shoulders", "Arms", "Legs"] as const;
+const MUSCLE_GROUPS = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Cardio"] as const;
 type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
-const MUSCLE_GROUP_LABELS: Record<MuscleGroup, string> = { Chest: "صدر", Back: "ظهر", Shoulders: "أكتاف", Arms: "ذراعين", Legs: "أرجل" };
+const MUSCLE_GROUP_LABELS: Record<MuscleGroup, string> = { Chest: "صدر", Back: "ظهر", Shoulders: "أكتاف", Arms: "ذراعين", Legs: "أرجل", Cardio: "كارديو" };
 // Decorative category colors for exercise chips — distinct from --accent (state).
-const MUSCLE_GROUP_COLOR_VAR: Record<MuscleGroup, string> = { Chest: "--cat-chest", Back: "--cat-back", Shoulders: "--cat-shoulders", Arms: "--cat-arms", Legs: "--cat-legs" };
+const MUSCLE_GROUP_COLOR_VAR: Record<MuscleGroup, string> = { Chest: "--cat-chest", Back: "--cat-back", Shoulders: "--cat-shoulders", Arms: "--cat-arms", Legs: "--cat-legs", Cardio: "--cat-cardio" };
 
 function muscleGroupColorVar(value: string) {
   const group = muscleGroupFor(value);
@@ -306,12 +311,17 @@ function muscleGroupFor(value: string): MuscleGroup | null {
   return null;
 }
 
+function isCardioMuscle(value: string) {
+  return muscleGroupFor(value) === "Cardio";
+}
+
 function muscleGroupLabel(value: string) {
   const group = muscleGroupFor(value);
   return group ? MUSCLE_GROUP_LABELS[group] : value;
 }
 
-const MUSCLE_GROUP_IMAGE: Record<MuscleGroup, string> = {
+// Cardio has no body-part illustration; callers fall back to the generic icon.
+const MUSCLE_GROUP_IMAGE: Partial<Record<MuscleGroup, string>> = {
   Chest: `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/muscles/chest.svg`,
   Back: `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/muscles/back.svg`,
   Shoulders: `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/muscles/shoulders.svg`,
@@ -321,7 +331,7 @@ const MUSCLE_GROUP_IMAGE: Record<MuscleGroup, string> = {
 
 function muscleGroupImage(value: string) {
   const group = muscleGroupFor(value);
-  return group ? MUSCLE_GROUP_IMAGE[group] : null;
+  return group ? MUSCLE_GROUP_IMAGE[group] ?? null : null;
 }
 
 function readNumericInput(value: string) {
@@ -1063,7 +1073,7 @@ export default function Home() {
   const personalRecords = useMemo(() => {
     const records = new Map<string, { weightKg: number; reps: number; date: string }>();
     data.sessions.forEach((session) => session.exercises.forEach((exercise) => exercise.sets.forEach((set) => {
-      if (set.type !== "working") return;
+      if (set.type !== "working" || set.durationMin !== undefined) return;
       const current = records.get(exercise.exerciseId);
       if (!current || set.weightKg > current.weightKg) {
         records.set(exercise.exerciseId, { weightKg: set.weightKg, reps: set.reps, date: session.completedAt });
@@ -1083,7 +1093,7 @@ export default function Home() {
   // exercise already has behind it, so past exercises stay readable while
   // picking the next one instead of only the one being logged.
   const exerciseStatsById = useMemo(() => {
-    const stats = new Map<string, { sessions: number; reps: number; lastDate: string; lastWeightKg: number; lastReps: number }>();
+    const stats = new Map<string, { sessions: number; reps: number; lastDate: string; lastWeightKg: number; lastReps: number; lastDurationMin?: number; lastDistanceKm?: number }>();
     sortedSessions.forEach((session) => session.exercises.forEach((logged) => {
       const working = logged.sets.filter((set) => set.type === "working");
       const sets = working.length ? working : logged.sets;
@@ -1097,7 +1107,7 @@ export default function Home() {
       }
       // sortedSessions is newest first, so the first hit is the latest session.
       const heaviest = sets.reduce((best, set) => (set.weightKg > best.weightKg ? set : best), sets[0]);
-      stats.set(logged.exerciseId, { sessions: 1, reps, lastDate: session.completedAt, lastWeightKg: heaviest.weightKg, lastReps: heaviest.reps });
+      stats.set(logged.exerciseId, { sessions: 1, reps, lastDate: session.completedAt, lastWeightKg: heaviest.weightKg, lastReps: heaviest.reps, lastDurationMin: heaviest.durationMin, lastDistanceKm: heaviest.distanceKm });
     }));
     return stats;
   }, [sortedSessions]);
@@ -1140,6 +1150,8 @@ export default function Home() {
       repLabel: Math.min(...reps) === Math.max(...reps) ? String(reps[0]) : `${Math.min(...reps)}–${Math.max(...reps)}`,
       maxWeight,
       topReps: Math.max(...sets.filter((set) => set.weightKg === maxWeight).map((set) => set.reps)),
+      durationMin: sets.reduce((total, set) => total + (set.durationMin ?? 0), 0),
+      distanceKm: sets.reduce((total, set) => total + (set.distanceKm ?? 0), 0),
       isRecord: sessionRecords.get(session.id)?.has(exerciseId) ?? false,
     }];
   });
@@ -1171,12 +1183,16 @@ export default function Home() {
   const exerciseHistory = getExerciseHistory(exerciseToAdd);
   const exercisePersonalBest = getExercisePersonalBest(exerciseToAdd);
   const daysSinceLastTrained = exerciseHistory.length ? daysSince(exerciseHistory[0].date) : null;
+  const draftIsCardio = !!exerciseDraftMeta && isCardioMuscle(exerciseDraftMeta.primaryMuscle);
   // Strongest session: heaviest top weight, then most reps at it; newest wins a tie.
-  const strongestHistoryEntry = exerciseHistory.length > 1
-    ? exerciseHistory.reduce((best, entry) => (
-      entry.maxWeight > best.maxWeight || (entry.maxWeight === best.maxWeight && entry.topReps > best.topReps) ? entry : best
-    ))
-    : undefined;
+  // Cardio has no weight, so the longest distance wins, then the longest time.
+  const pickStrongest = (entries: typeof exerciseHistory) => entries.reduce((best, entry) => (
+    draftIsCardio
+      ? entry.distanceKm > best.distanceKm || (entry.distanceKm === best.distanceKm && entry.durationMin > best.durationMin)
+      : entry.maxWeight > best.maxWeight || (entry.maxWeight === best.maxWeight && entry.topReps > best.topReps)
+  ) ? entry : best);
+  const strongestHistoryEntry = exerciseHistory.length > 1 ? pickStrongest(exerciseHistory) : undefined;
+  const cardioBest = draftIsCardio && exerciseHistory.length ? pickStrongest(exerciseHistory) : undefined;
   // Strongest within the latest 3: mark that row in place. Otherwise pin it as the 4th row.
   const strongestIsRecent = !!strongestHistoryEntry && exerciseHistory.slice(0, 3).includes(strongestHistoryEntry);
   const historyRows = strongestHistoryEntry && !strongestIsRecent
@@ -1439,8 +1455,8 @@ export default function Home() {
     const setsToEdit = loggedExercise?.sets.length ? loggedExercise.sets : undefined;
     setExerciseToAdd(exerciseId);
     setExerciseDraftSets(setsToEdit
-      ? setsToEdit.map((set) => ({ id: uid(), weightKg: String(set.weightKg), reps: String(set.reps) }))
-      : [{ id: uid(), weightKg: String(previous?.weightKg ?? 0), reps: String(previous?.reps ?? 8) }]);
+      ? setsToEdit.map((set) => ({ id: uid(), weightKg: String(set.weightKg), reps: String(set.reps), durationMin: String(set.durationMin ?? 30), distanceKm: String(set.distanceKm ?? 0) }))
+      : [{ id: uid(), weightKg: String(previous?.weightKg ?? 0), reps: String(previous?.reps ?? 8), durationMin: String(previous?.durationMin ?? 30), distanceKm: String(previous?.distanceKm ?? 0) }]);
     setExerciseNotes(loggedExercise?.notes ?? "");
     setDraftSetType(setsToEdit?.at(-1)?.type ?? "working");
     setDraftRir(String(setsToEdit?.at(-1)?.rir ?? 2));
@@ -1456,16 +1472,16 @@ export default function Home() {
     setSheet("exercise");
   };
 
-  const updateExerciseDraftSet = (id: string, field: "weightKg" | "reps", value: string) => {
+  const updateExerciseDraftSet = (id: string, field: "weightKg" | "reps" | "durationMin" | "distanceKm", value: string) => {
     setExerciseDraftSets((sets) => sets.map((set) => set.id === id ? { ...set, [field]: value } : set));
   };
 
-  const stepExerciseDraftSet = (id: string, field: "weightKg" | "reps", amount: number) => {
+  const stepExerciseDraftSet = (id: string, field: "weightKg" | "reps" | "durationMin" | "distanceKm", amount: number) => {
     setExerciseDraftSets((sets) => sets.map((set) => {
       if (set.id !== id) return set;
       const current = Number(set[field]) || 0;
-      const minimum = field === "reps" ? 1 : 0;
-      return { ...set, [field]: String(Math.max(minimum, current + amount)) };
+      const minimum = field === "reps" || field === "durationMin" ? 1 : 0;
+      return { ...set, [field]: String(Math.round(Math.max(minimum, current + amount) * 100) / 100) };
     }));
   };
 
@@ -1475,6 +1491,8 @@ export default function Home() {
       id: uid(),
       weightKg: previous?.weightKg ?? "0",
       reps: previous?.reps ?? "8",
+      durationMin: previous?.durationMin ?? "30",
+      distanceKm: previous?.distanceKm ?? "0",
     }]);
   };
 
@@ -1485,14 +1503,21 @@ export default function Home() {
   const saveExerciseDraft = (closeAfterSave: boolean) => {
     if (!data.activeWorkout || !exerciseToAdd || !exerciseDraftMeta) return;
     const now = new Date().toISOString();
-    const sets: SetLog[] = exerciseDraftSets.flatMap((draft) => {
+    const cardio = isCardioMuscle(exerciseDraftMeta.primaryMuscle);
+    const sets: SetLog[] = exerciseDraftSets.flatMap<SetLog>((draft) => {
+      if (cardio) {
+        const durationMin = readNumericInput(draft.durationMin ?? "");
+        const distanceKm = readNumericInput(draft.distanceKm ?? "") ?? 0;
+        if (durationMin === null || durationMin <= 0 || distanceKm < 0) return [];
+        return [{ id: uid(), weightKg: 0, reps: 0, durationMin, distanceKm, type: "working" as const, completedAt: now }];
+      }
       const weightKg = readNumericInput(draft.weightKg);
       const reps = readNumericInput(draft.reps);
       if (weightKg === null || reps === null || weightKg < 0 || reps < 1) return [];
       return [{ id: uid(), weightKg, reps, rir: Number(draftRir), type: draftSetType, completedAt: now }];
     });
     if (!sets.length) {
-      showToast("أدخل الوزن والتكرارات أولًا");
+      showToast(cardio ? "أدخل المدة والمسافة أولًا" : "أدخل الوزن والتكرارات أولًا");
       return;
     }
     // Opening an existing card loads its current sets into the form. Saving the
@@ -1782,6 +1807,9 @@ export default function Home() {
                   const max = Math.max(...values);
                   return min === max ? formatNumber(min) : `${formatNumber(min)}-${formatNumber(max)}`;
                 };
+                const cardio = isCardioMuscle(exercise.primaryMuscle);
+                const totalMinutes = item.sets.reduce((total, set) => total + (set.durationMin ?? 0), 0);
+                const totalKm = item.sets.reduce((total, set) => total + (set.distanceKm ?? 0), 0);
                 const tone = performanceToneFor(item);
                 const toneLabel = tone === "record" ? " — وزن جديد" : tone === "progress" ? " — تحسن في العدات" : tone === "dip" ? " — عدات أقل من المعتاد" : "";
                 return (
@@ -1801,8 +1829,17 @@ export default function Home() {
                     </span>
                     <span className="exercise-summary-figures">
                       <div><span>مجموعات</span><b>{formatNumber(item.sets.length)}</b></div>
-                      <div><span>تكرارات</span><b dir="ltr">{range(reps)}</b></div>
-                      <div><span>وزن</span><b dir="ltr">{range(weights)} <small>كغ</small></b></div>
+                      {cardio ? (
+                        <>
+                          <div><span>المدة</span><b dir="ltr">{formatNumber(totalMinutes)} <small>د</small></b></div>
+                          <div><span>المسافة</span><b dir="ltr">{formatNumber(totalKm)} <small>كم</small></b></div>
+                        </>
+                      ) : (
+                        <>
+                          <div><span>تكرارات</span><b dir="ltr">{range(reps)}</b></div>
+                          <div><span>وزن</span><b dir="ltr">{range(weights)} <small>كغ</small></b></div>
+                        </>
+                      )}
                     </span>
                   </button>
                 );
@@ -2267,7 +2304,7 @@ export default function Home() {
                                 return (
                                   <span className={`log-set${set.type === "warmup" ? " warmup" : ""}`} key={set.id}>
                                     <i>{set.type === "warmup" ? "إحماء" : formatNumber(workingIndex)}</i>
-                                    <b dir="ltr">{formatNumber(set.weightKg)} kg × {formatNumber(set.reps)}</b>
+                                    <b dir="ltr">{set.durationMin !== undefined ? `${formatNumber(set.durationMin)} min · ${formatNumber(set.distanceKm ?? 0)} km` : `${formatNumber(set.weightKg)} kg × ${formatNumber(set.reps)}`}</b>
                                   </span>
                                 );
                               })}
@@ -2434,7 +2471,7 @@ export default function Home() {
                           onClick={() => selectExerciseForLogging(exercise.id)}
                         >
                           <strong>{exercise.name}</strong>
-                          {stats && <span className="picker-last" dir="ltr">{formatNumber(stats.lastWeightKg)} kg × {formatNumber(stats.lastReps)}</span>}
+                          {stats && <span className="picker-last" dir="ltr">{stats.lastDurationMin !== undefined ? `${formatNumber(stats.lastDurationMin)} min · ${formatNumber(stats.lastDistanceKm ?? 0)} km` : `${formatNumber(stats.lastWeightKg)} kg × ${formatNumber(stats.lastReps)}`}</span>}
                         </button>
                       );
                     })}
@@ -2450,9 +2487,11 @@ export default function Home() {
                   </div>
                   <div className="exercise-best">
                     <span>أقوى مستوى</span>
-                    {exercisePersonalBest
-                      ? <b dir="ltr">{formatNumber(exercisePersonalBest.reps)} × {formatNumber(exercisePersonalBest.weightKg)} kg</b>
-                      : <small>لا يوجد سجل</small>}
+                    {cardioBest
+                      ? <b dir="ltr">{formatNumber(cardioBest.distanceKm)} km · {formatNumber(cardioBest.durationMin)} min</b>
+                      : exercisePersonalBest && !draftIsCardio
+                        ? <b dir="ltr">{formatNumber(exercisePersonalBest.reps)} × {formatNumber(exercisePersonalBest.weightKg)} kg</b>
+                        : <small>لا يوجد سجل</small>}
                   </div>
                 </div>
 
@@ -2464,7 +2503,7 @@ export default function Home() {
                   {exerciseHistory.length ? (
                     <>
                       <div className="history-table" tabIndex={0} ref={fitHistoryToFourRows} aria-label="آخر 3 جلسات مع أقوى جلسة، والأقدم بالتمرير">
-                        <div className="history-row history-head"><span>التاريخ</span><span>جلسات</span><span>عدات</span><span>وزن</span></div>
+                        <div className="history-row history-head"><span>التاريخ</span><span>جلسات</span>{draftIsCardio ? <><span>دقائق</span><span>كم</span></> : <><span>عدات</span><span>وزن</span></>}</div>
                         {historyRows.map(({ entry, pinned }, index) => {
                           const isBest = pinned || (strongestIsRecent && entry === strongestHistoryEntry);
                           return (
@@ -2480,8 +2519,17 @@ export default function Home() {
                                 <small>{formatDate(entry.date)}{new Date(entry.date).getFullYear() !== new Date().getFullYear() && ` ${new Date(entry.date).getFullYear()}`}</small>
                               </span>
                               <b>{formatNumber(entry.setCount)}</b>
-                              <b dir="ltr">{entry.repLabel}</b>
-                              <b dir="ltr">{formatNumber(entry.maxWeight)}kg</b>
+                              {draftIsCardio ? (
+                                <>
+                                  <b dir="ltr">{formatNumber(entry.durationMin)}</b>
+                                  <b dir="ltr">{formatNumber(entry.distanceKm)}</b>
+                                </>
+                              ) : (
+                                <>
+                                  <b dir="ltr">{entry.repLabel}</b>
+                                  <b dir="ltr">{formatNumber(entry.maxWeight)}kg</b>
+                                </>
+                              )}
                             </div>
                           );
                         })}
@@ -2494,12 +2542,21 @@ export default function Home() {
                 </section>
 
                 <section className="draft-sets" aria-label="جلسات التمرين الحالية">
-                  <div className="draft-set-head"><span>جلسات</span><span>التكرارات</span><span>الوزن</span></div>
+                  <div className="draft-set-head"><span>جلسات</span>{draftIsCardio ? <><span>المدة (دقيقة)</span><span>المسافة (كم)</span></> : <><span>التكرارات</span><span>الوزن</span></>}</div>
                   {exerciseDraftSets.map((draft, index) => (
                     <div className="draft-set-row" key={draft.id}>
                       <div className="draft-index"><b>{formatNumber(index + 1)}</b>{exerciseDraftSets.length > 1 && <button type="button" onClick={() => removeExerciseDraftSet(draft.id)} aria-label={`حذف الجلسة ${index + 1}`}><X size={14} /></button>}</div>
+                      {draftIsCardio ? (
+                        <>
+                          <div className="stepper-control" dir="ltr"><button type="button" onClick={() => stepExerciseDraftSet(draft.id, "durationMin", -1)} aria-label="إنقاص المدة"><Minus size={16} /></button><input value={draft.durationMin ?? ""} onChange={(event) => updateExerciseDraftSet(draft.id, "durationMin", event.target.value)} type="text" inputMode="decimal" aria-label={`مدة الجلسة ${index + 1} بالدقائق`} /><button type="button" onClick={() => stepExerciseDraftSet(draft.id, "durationMin", 1)} aria-label="زيادة المدة"><Plus size={16} /></button></div>
+                          <div className="stepper-control weight-stepper" dir="ltr"><button type="button" onClick={() => stepExerciseDraftSet(draft.id, "distanceKm", -0.5)} aria-label="إنقاص المسافة"><Minus size={16} /></button><input value={draft.distanceKm ?? ""} onChange={(event) => updateExerciseDraftSet(draft.id, "distanceKm", event.target.value)} type="text" inputMode="decimal" aria-label={`مسافة الجلسة ${index + 1} بالكيلومتر`} /><span>km</span><button type="button" onClick={() => stepExerciseDraftSet(draft.id, "distanceKm", 0.5)} aria-label="زيادة المسافة"><Plus size={16} /></button></div>
+                        </>
+                      ) : (
+                        <>
                       <div className="stepper-control" dir="ltr"><button type="button" onClick={() => stepExerciseDraftSet(draft.id, "reps", -1)} aria-label="إنقاص التكرارات"><Minus size={16} /></button><input value={draft.reps} onChange={(event) => updateExerciseDraftSet(draft.id, "reps", event.target.value)} type="text" inputMode="numeric" aria-label={`تكرارات الجلسة ${index + 1}`} /><button type="button" onClick={() => stepExerciseDraftSet(draft.id, "reps", 1)} aria-label="زيادة التكرارات"><Plus size={16} /></button></div>
                       <div className="stepper-control weight-stepper" dir="ltr"><button type="button" onClick={() => stepExerciseDraftSet(draft.id, "weightKg", -0.5)} aria-label="إنقاص الوزن"><Minus size={16} /></button><input value={draft.weightKg} onChange={(event) => updateExerciseDraftSet(draft.id, "weightKg", event.target.value)} type="text" inputMode="decimal" aria-label={`وزن الجلسة ${index + 1}`} /><span>kg</span><button type="button" onClick={() => stepExerciseDraftSet(draft.id, "weightKg", 0.5)} aria-label="زيادة الوزن"><Plus size={16} /></button></div>
+                        </>
+                      )}
                     </div>
                   ))}
                   <button type="button" className="add-draft-set" onClick={addExerciseDraftSet}><Plus size={17} /> إضافة جلسة</button>
