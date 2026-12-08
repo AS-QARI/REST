@@ -404,6 +404,31 @@ function progressBand(current: number, target: number) {
   return { tone: "over", percent, width: 100 };
 }
 
+function timeSinceLabel(fromIso: string, nowMs: number) {
+  const totalHours = Math.max(0, Math.floor((nowMs - new Date(fromIso).getTime()) / 3_600_000));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  const dayText = days === 1 ? "يوم" : days === 2 ? "يومان" : `${formatNumber(days)} ${days <= 10 ? "أيام" : "يومًا"}`;
+  const hourText = hours === 1 ? "ساعة" : hours === 2 ? "ساعتان" : `${formatNumber(hours)} ${hours <= 10 ? "ساعات" : "ساعة"}`;
+  if (days === 0) return hours === 0 ? "أقل من ساعة" : hourText;
+  return hours === 0 ? dayText : `${dayText} و${hourText}`;
+}
+
+function LastWorkoutAgo({ lastIso }: { lastIso?: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  if (!lastIso) return null;
+  return (
+    <div className="last-workout-ago" aria-label={`مضى على آخر تمرين ${timeSinceLabel(lastIso, now)}`}>
+      <small>آخر تمرين</small>
+      <b>{timeSinceLabel(lastIso, now)}</b>
+    </div>
+  );
+}
+
 function countLabel(count: number, singularPhrase: string, pluralPhrase: string) {
   return count === 1 ? singularPhrase : `${formatNumber(count)} ${pluralPhrase}`;
 }
@@ -631,7 +656,9 @@ function DaySelector({
   activityKeys,
   activityLabel,
   recordDayKeys,
+  trailing,
 }: {
+  trailing?: React.ReactNode;
   selectedDay: Date;
   onSelect: (day: Date) => void;
   countFor: (day: Date) => number;
@@ -674,6 +701,7 @@ function DaySelector({
         <button type="button" onClick={() => onSelect(shiftDate(selectedDay, 7))} aria-label="الأسبوع التالي">
           <ChevronLeft size={20} />
         </button>
+        {trailing}
       </div>
       <div className="day-strip" role="group" aria-label={`${label} — اسحب يمينًا أو يسارًا`}>
         {daysAround(selectedDay, 5).map((day) => {
@@ -1756,6 +1784,7 @@ export default function Home() {
             recordDayKeys={recordDayKeys}
             activityKeys={workoutDayKeys}
             activityLabel="أيام التمرين"
+            trailing={<LastWorkoutAgo lastIso={sortedSessions[0]?.completedAt} />}
           />
 
           <section className="session-stats" aria-label="ملخص الحصة">

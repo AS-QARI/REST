@@ -196,10 +196,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* ============================================================
    Day selector — shared by the Workout and Nutrition tabs
    ============================================================ */
-.day-nav { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 16px; }
+.day-nav { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 16px; }
 .day-nav > button:not(.day-nav-today) { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-sm); color: var(--muted); background: transparent; transition: color .16s ease, background .16s ease; }
 .day-nav > button:not(.day-nav-today):hover { color: var(--ink); background: var(--surface); }
 .day-nav > button:active { transform: scale(.94); }
+.last-workout-ago { position: absolute; inset-inline-start: 0; top: 50%; display: grid; gap: 1px; max-width: 30%; transform: translateY(-50%); text-align: start; white-space: nowrap; line-height: 1.25; }
+.last-workout-ago small { color: var(--muted); font-size: 10px; font-weight: 400; }
+.last-workout-ago b { color: var(--ink); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .day-nav-today { min-height: 44px; padding: 0 26px; border: 1px solid var(--line-strong); border-radius: var(--r-md); color: var(--ink); background: transparent; font-size: 14px; font-weight: 600; }
 .day-nav-today:hover { background: var(--surface); }
 
