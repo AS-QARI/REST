@@ -36,10 +36,12 @@ import {
   Trophy,
   Utensils,
   X,
+  Timer,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { buildSessionRecords } from "./personal-records";
+import { DURATION_TRACKING_SINCE, workoutDurationMinutes } from "./workout-duration";
 import { exercisePerformanceTone } from "./exercise-performance";
 import { LOOPREP_SESSIONS } from "./looprep-data";
 import { loadAppData, saveAppData } from "./storage";
@@ -427,6 +429,13 @@ function LastWorkoutAgo({ lastIso }: { lastIso?: string }) {
       <b>{timeSinceLabel(lastIso, now)}</b>
     </div>
   );
+}
+
+function durationLabel(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${formatNumber(rest)} د`;
+  return rest === 0 ? `${formatNumber(hours)} س` : `${formatNumber(hours)} س ${formatNumber(rest)} د`;
 }
 
 function countLabel(count: number, singularPhrase: string, pluralPhrase: string) {
@@ -1237,6 +1246,7 @@ export default function Home() {
   const activeSetCount = data.activeWorkout ? countLoggedSets(data.activeWorkout.exercises) : 0;
   const activeRepCount = data.activeWorkout ? countLoggedReps(data.activeWorkout.exercises) : 0;
   const activeVolume = data.activeWorkout ? workoutVolume(data.activeWorkout.exercises) : 0;
+  const activeDurationMin = workoutDurationMinutes(data.activeWorkout?.exercises.flatMap((exercise) => exercise.sets.map((set) => set.completedAt)) ?? [], DURATION_TRACKING_SINCE);
   // How many of the selected day's exercises beat their own pre-session best.
   const activeRecordCount = data.activeWorkout
     ? data.activeWorkout.exercises.filter((item) => {
@@ -1808,6 +1818,12 @@ export default function Home() {
                 <Dumbbell size={14} />
                 <b>{formatNumber(data.activeWorkout?.exercises.length ?? 0)}</b> تمرين
               </span>
+              {activeDurationMin > 0 && (
+                <span aria-label={`مدة التمرين ${durationLabel(activeDurationMin)}`}>
+                  <Timer size={14} />
+                  <b>{durationLabel(activeDurationMin)}</b>
+                </span>
+              )}
               {volumeDelta !== null && (
                 <span className={`delta${volumeDelta < 0 ? " down" : ""}`}>
                   {volumeDelta < 0 ? <TrendingDown size={14} /> : <TrendingUp size={14} />}
